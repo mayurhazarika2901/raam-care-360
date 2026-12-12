@@ -1,34 +1,36 @@
-# RAAM CARE 360 — Interactive Prototype
+# RAAM CARE 360 — Live Booking Prototype
 
-A responsive, browser-based demonstration of the proposed after-sales service ecosystem for Raam Group.
+A browser-based competition prototype for the proposed Raam Group after-sales service ecosystem.
 
-## Run locally
-1. Extract the ZIP.
-2. Open `index.html` in a modern browser.
-3. No build step, package installation, API key or server is required.
+## What's included
+- Customer booking form with customer, vehicle, centre, date and time-slot details.
+- Shared live slot availability (3 illustrative appointments per centre/time slot).
+- Atomic booking creation to prevent two customers taking the last slot simultaneously.
+- Partner/service-centre booking queue that updates in real time when a booking is created or its status changes.
+- Partner workflow: Confirmed → Checked in → In progress → Completed.
+- Existing customer journey, service recommendation, 6+1 loyalty gamification and leadership dashboard.
 
-For local development, you can also run:
-```bash
-python -m http.server 8000
-```
-Then open `http://localhost:8000`.
+## Important distinction
+This is a live **demonstration** booking system when connected to your own Supabase project. It is not connected to Raam Group's actual dealer-management system, service-centre capacity, OEM systems, customer database, SMS/WhatsApp provider or payment system. All centre names, opening slots and slot capacity are illustrative. Do not use it to accept real customer appointments.
 
-## Included demo workflows
-- Three entry points: Customer, Raam Group Leadership, Partner Garage / Service Hub.
-- Odometer Intelligence calculator with input validation and annualised usage.
-- Indicative Servicing Lite / Full Service guidance.
-- Simulated service booking.
-- Leadership retention and revenue-recovery dashboard.
-- Partner booking check-in and service-completion workflow.
-- Responsive layout for desktop, tablet and mobile.
+## Setup the shared live booking database (Supabase)
+1. Create a Supabase project at https://supabase.com/dashboard (or use a project you control).
+2. Open **SQL Editor → New query**.
+3. Paste all contents of `supabase-schema.sql` and click **Run**.
+4. Open **Project Settings → API** (or **Connect**) and copy the Project URL and anon/public key. Never use the `service_role` secret in browser code.
+5. Open `supabase-config.js` and replace the two placeholder strings:
+   - `PASTE_SUPABASE_PROJECT_URL_HERE`
+   - `PASTE_SUPABASE_ANON_PUBLIC_KEY_HERE`
+6. Save the file and upload the updated site files to GitHub. Vercel will redeploy automatically.
+7. Open the deployed site in two browser tabs/devices. Create a booking in Customer Portal; it should appear in the Partner Portal and the slot availability should decrement.
 
-## Important demonstration notes
-- This is a concept prototype, not a live Raam Group product.
-- All customer, vehicle, partner and operating metrics are illustrative.
-- The dashboard uses case-study assumptions: 6,500 eligible mass vehicles, 40% current Year-2 retention, 60% target, approximately ₹9,500 annual service spend and a potential ₹1.235 crore revenue opportunity.
-- Lite/Full recommendations are indicative only. The vehicle-specific OEM maintenance schedule, warranty terms, safety requirements and actual vehicle condition must always take precedence.
-- No real booking, payment, customer record or partner update is transmitted or stored centrally.
-- The prototype has no authentication. A production system needs verified identity, role-based authorisation, secure APIs, audit logs, privacy controls and validated integrations with Raam Group systems.
+## Demo workflow
+- Customer Portal: choose date, centre and slot; enter customer/vehicle details; confirm booking.
+- Partner Portal: view the shared schedule; check in, start and complete a job. Updates stream to connected views.
+- Each slot has an illustrative capacity of three bookings. Change `v_capacity` and the slot list in `supabase-schema.sql` to adjust the demonstration.
 
-## Suggested deployment
-Upload this folder to a GitHub repository and import it into Vercel as a static site. No framework preset or build command is needed; set the output directory to `.` if prompted.
+## Security before production
+The included SQL policies intentionally allow anonymous read/insert/update so judges can test the prototype without accounts. This is not production-safe. Before a real launch, implement customer and staff authentication, role-based row-level security, phone verification, partner/centre scoping, audit logs, abuse protection, data retention controls, consent/privacy notices, verified OEM service rules, and integration with Raam Group's actual booking/capacity systems. Use a server-side trusted function for privileged operations. Never expose a service-role key in frontend code.
+
+## Local preview
+Open `index.html` in a modern browser. Without Supabase credentials, the booking panel explicitly displays demo mode; shared bookings and real-time availability require the setup above.

@@ -15,3 +15,86 @@ function checkIn(btn){const row=btn.closest('tr');row.querySelector('.table-stat
 function completeJob(btn){const row=btn.closest('tr');row.querySelector('.table-status').textContent='Completed';row.querySelector('.table-status').classList.remove('pending');row.querySelector('.table-status').style.background='#e7f6ef';row.querySelector('.table-status').style.color='#188568';btn.textContent='Completed ✓';btn.disabled=true;btn.style.opacity='.6';showNotice('jobMessage','Service marked complete in this demo. In a live system, this would update the customer service history, loyalty ledger and leadership reporting.')}
 function saveJob(){const id=$('jobId').value.trim(),odo=Number($('jobOdo').value);if(!id||!Number.isFinite(odo)||odo<0){showNotice('jobMessage','Enter a valid job card ID and odometer reading.');return}showNotice('jobMessage',`Update saved for ${id}: ${odo.toLocaleString('en-IN')} km · ${$('workDone').value}. Simulated locally for demonstration.`)}
 const today=new Date();$('bookingDate').min=today.toISOString().slice(0,10);$('bookingDate').value=today.toISOString().slice(0,10);renderLoyalty();
+
+// Shared live booking layer (Supabase). When credentials are absent, the UI clearly stays in demo mode.
+let rc360db = null;
+let rc360Realtime = null;
+let rc360LastBooking = null;
+const rc360Configured = () => window.RAAM_SUPABASE_URL && window.RAAM_SUPABASE_ANON_KEY &&
+  !window.RAAM_SUPABASE_URL.includes('PASTE_') && !window.RAAM_SUPABASE_ANON_KEY.includes('PASTE_');
+function rc360Connect(){
+  if(!rc360Configured() || !window.supabase?.createClient){
+    const badge=$('partnerLiveStatus'); if(badge) badge.textContent='DEMO MODE';
+    const status=$('slotStatus'); if(status) status.textContent='Demo preview: connect the Supabase project to show shared, live availability and bookings across devices.';
+    return false;
+  }
+  rc360db=window.supabase.createClient(window.RAAM_SUPABASE_URL,window.RAAM_SUPABASE_ANON_KEY);
+  const badge=$('partnerLiveStatus'); if(badge) badge.innerHTML='<span class="live-dot"></span>LIVE CONNECTION';
+  rc360Subscribe(); rc360RefreshSlots(); rc360LoadBookings();
+  return true;
+}
+async function rc360RefreshSlots(){
+  if(!rc360db)return;
+  const date=$('bookingDate')?.value, centre=$('location')?.value, select=$('bookingSlot'), status=$('slotStatus');
+  if(!date||!centre||!select)return;
+  status.textContent='Checking available appointments…';
+  const {data,error}=await rc360db.rpc('rc360_get_slots',{p_booking_date:date,p_service_location:centre});
+  if(error){status.textContent='Could not load live availability. Check the Supabase setup and try again.';return;}
+  const previous=select.value; select.innerHTML=''; let total=0;
+  (data||[]).forEach(slot=>{const opt=document.createElement('option');opt.value=slot.slot_time;opt.textContent=`${slot.slot_time} · ${slot.available} of ${slot.capacity} available`;opt.disabled=slot.available<=0;select.appendChild(opt);total+=slot.available;});
+  if([...select.options].some(o=>o.value===previous&&!o.disabled))select.value=previous;
+  status.innerHTML=total?`<span class="live-dot"></span><strong>Live availability:</strong> ${total} appointments remaining at ${centre} for ${new Date(date+'T00:00:00').toLocaleDateString('en-IN')}. Each slot has limited capacity.`:'<strong>All slots are currently full.</strong> Choose another date or service centre.';
+}
+async function bookService(){
+  if(!rc360db){
+    const date=$('bookingDate').value;
+    if(!date){showNotice('bookingMessage','Please select a preferred service date.');return;}
+    showNotice('bookingMessage','This is currently a local demo only. Add the Supabase project URL and anon key to enable shared live bookings.');
+    return;
+  }
+  const payload={p_customer_name:$('bookingName').value.trim(),p_phone:$('bookingPhone').value.trim(),p_vehicle:$('bookingVehicle').value.trim(),p_registration:$('bookingRegistration').value.trim(),p_service_type:$('bookingService').value,p_service_location:$('location').value,p_booking_date:$('bookingDate').value,p_slot_time:$('bookingSlot').value};
+  if(!payload.p_booking_date){showNotice('bookingMessage','Please select a service date.');return;}
+  if(!payload.p_customer_name||payload.p_phone.replace(/\D/g,'').length!==10||!payload.p_vehicle||!payload.p_registration){showNotice('bookingMessage','Enter customer name, valid 10-digit mobile, vehicle and registration details.');return;}
+  const btn=$('bookNowBtn');btn.disabled=true;btn.textContent='Confirming appointment…';
+  const {data,error}=await rc360db.rpc('rc360_create_booking',payload);
+  btn.disabled=false;btn.textContent='Find & confirm slot →';
+  if(error){showNotice('bookingMessage',error.message||'Booking could not be completed. Please select another slot.');await rc360RefreshSlots();return;}
+  rc360LastBooking=data; $('bookingJourney').classList.remove('hidden');
+  $('bookingJourney').innerHTML=`<span>✓</span><div><b>Appointment confirmed · ${data.booking_code}</b><small>${data.booking_date} · ${data.slot_time} · ${data.service_location}<br>Your booking is now visible in the service centre schedule.</small></div>`;
+  showNotice('bookingMessage',`Confirmed: ${data.booking_code}. Save this booking reference for your visit.`);
+  await rc360RefreshSlots(); await rc360LoadBookings();
+}
+async function rc360LoadBookings(){
+  if(!rc360db)return;
+  const date=$('bookingDate')?.value || new Date().toISOString().slice(0,10);
+  const {data,error}=await rc360db.from('rc360_bookings').select('*').eq('booking_date',date).order('slot_time');
+  if(error)return;
+  const body=$('jobRows'); if(!body)return;
+  body.innerHTML='';
+  data.forEach(b=>{
+    const tr=document.createElement('tr');
+    const cells=[`${b.customer_name}\n${b.vehicle} • ${b.registration}`,b.service_type,b.slot_time,b.status];
+    cells.forEach((value,i)=>{const td=document.createElement('td');if(i===0){const strong=document.createElement('b');strong.textContent=b.customer_name;const small=document.createElement('small');small.textContent=`${b.vehicle} • ${b.registration}`;td.append(strong,small);}else if(i===3){const span=document.createElement('span');span.className='table-status '+(b.status==='Completed'?'completed':b.status==='In progress'?'inprogress':b.status==='Checked in'?'pending':'');span.textContent=b.status;td.append(span);}else td.textContent=value;tr.appendChild(td);});
+    const action=document.createElement('td');
+    if(b.status==='Confirmed'||b.status==='Checked in'||b.status==='In progress'){
+      const button=document.createElement('button');button.className='table-btn';button.textContent=b.status==='Confirmed'?'Check in':b.status==='Checked in'?'Start job':'Complete job';button.onclick=()=>rc360UpdateStatus(b.id,b.status);action.appendChild(button);
+    }else action.textContent='—';tr.appendChild(action);body.appendChild(tr);
+  });
+  $('partnerBookings').textContent=String(data.length).padStart(2,'0');
+  $('partnerProgress').textContent=String(data.filter(b=>['Checked in','In progress'].includes(b.status)).length).padStart(2,'0');
+}
+async function rc360UpdateStatus(id,status){
+  const next=status==='Confirmed'?'Checked in':status==='Checked in'?'In progress':'Completed';
+  const {error}=await rc360db.from('rc360_bookings').update({status:next}).eq('id',id);
+  if(error){showNotice('jobMessage','Could not update booking status: '+error.message);return;}
+  showNotice('jobMessage','Booking status updated to '+next+'. The customer and partner views will refresh automatically.');
+  await rc360LoadBookings();
+}
+function rc360Subscribe(){
+  if(!rc360db||rc360Realtime)return;
+  rc360Realtime=rc360db.channel('rc360-live-bookings').on('postgres_changes',{event:'*',schema:'public',table:'rc360_bookings'},()=>{rc360LoadBookings();rc360RefreshSlots();}).subscribe();
+}
+$('bookingDate')?.addEventListener('change',rc360RefreshSlots);
+$('location')?.addEventListener('change',rc360RefreshSlots);
+$('bookingSlot')?.addEventListener('focus',rc360RefreshSlots);
+rc360Connect();
