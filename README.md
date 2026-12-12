@@ -6,6 +6,7 @@ A browser-based competition prototype for the proposed Raam Group after-sales se
 - Customer booking form with customer, vehicle, centre, date and time-slot details.
 - Shared live slot availability (3 illustrative appointments per centre/time slot).
 - Atomic booking creation to prevent two customers taking the last slot simultaneously.
+- Calendar-first service-centre workspace with day/week views, live slot capacity, booking counts and selectable time-slot details.
 - Partner/service-centre booking queue that updates in real time when a booking is created or its status changes.
 - Partner workflow: Confirmed → Checked in → In progress → Completed.
 - Existing customer journey, service recommendation, 6+1 loyalty gamification and leadership dashboard.
@@ -26,7 +27,7 @@ This is a live **demonstration** booking system when connected to your own Supab
 
 ## Demo workflow
 - Customer Portal: choose date, centre and slot; enter customer/vehicle details; confirm booking.
-- Partner Portal: view the shared schedule; check in, start and complete a job. Updates stream to connected views.
+- Partner Portal: open the primary Booking Calendar; switch Day/Week, change centre/date, inspect slot capacity and select a slot to view appointments. The booking queue follows the selected date and centre. Check in, start and complete jobs; updates stream to connected views.
 - Each slot has an illustrative capacity of three bookings. Change `v_capacity` and the slot list in `supabase-schema.sql` to adjust the demonstration.
 
 ## Security before production

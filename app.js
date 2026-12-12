@@ -66,8 +66,10 @@ async function bookService(){
 }
 async function rc360LoadBookings(){
   if(!rc360db)return;
-  const date=$('bookingDate')?.value || new Date().toISOString().slice(0,10);
-  const {data,error}=await rc360db.from('rc360_bookings').select('*').eq('booking_date',date).order('slot_time');
+  const date=$('calendarDate')?.value || $('bookingDate')?.value || new Date().toISOString().slice(0,10);
+  let query=rc360db.from('rc360_bookings').select('*').eq('booking_date',date).order('slot_time');
+  if($('calendarCentre')?.value) query=query.eq('service_location',$('calendarCentre').value);
+  const {data,error}=await query;
   if(error)return;
   const body=$('jobRows'); if(!body)return;
   body.innerHTML='';
@@ -92,9 +94,43 @@ async function rc360UpdateStatus(id,status){
 }
 function rc360Subscribe(){
   if(!rc360db||rc360Realtime)return;
-  rc360Realtime=rc360db.channel('rc360-live-bookings').on('postgres_changes',{event:'*',schema:'public',table:'rc360_bookings'},()=>{rc360LoadBookings();rc360RefreshSlots();}).subscribe();
+  rc360Realtime=rc360db.channel('rc360-live-bookings').on('postgres_changes',{event:'*',schema:'public',table:'rc360_bookings'},()=>{rc360LoadBookings();rc360RefreshSlots();rc360RenderCalendar();}).subscribe();
 }
 $('bookingDate')?.addEventListener('change',rc360RefreshSlots);
 $('location')?.addEventListener('change',rc360RefreshSlots);
 $('bookingSlot')?.addEventListener('focus',rc360RefreshSlots);
 rc360Connect();
+
+// Calendar-first service-centre operations view. Uses the same Supabase booking records as customer booking.
+let rc360CalendarView='day';
+let rc360SelectedSlot=null;
+function rc360CalendarToday(){const d=new Date();$('calendarDate').value=d.toISOString().slice(0,10);rc360RenderCalendar();}
+function rc360SetCalendarView(view){rc360CalendarView=view;$('dayViewBtn').classList.toggle('active',view==='day');$('weekViewBtn').classList.toggle('active',view==='week');$('calendarDay').classList.toggle('hidden',view!=='day');$('calendarWeek').classList.toggle('hidden',view!=='week');rc360RenderCalendar();}
+function rc360DateAdd(date,days){const d=new Date(date+'T00:00:00');d.setDate(d.getDate()+days);return d.toISOString().slice(0,10);}
+function rc360DateLabel(date,opts={weekday:'short',day:'numeric',month:'short'}){return new Date(date+'T00:00:00').toLocaleDateString('en-IN',opts);}
+async function rc360RenderCalendar(){
+ if(!rc360db){$('calendarFeedback').textContent='Demo preview: connect Supabase to show shared appointment capacity.';return;}
+ const date=$('calendarDate').value||new Date().toISOString().slice(0,10),centre=$('calendarCentre').value;
+ $('calendarDayTitle').textContent=`${rc360DateLabel(date,{weekday:'long',day:'numeric',month:'long'})} · Slot availability`;
+ $('calendarSlots').innerHTML='<p class="muted">Refreshing live slots…</p>';
+ const {data:slots,error}=await rc360db.rpc('rc360_get_slots',{p_booking_date:date,p_service_location:centre});
+ if(error){$('calendarSlots').innerHTML='<div class="calendar-empty">Could not load slot capacity: '+error.message+'</div>';return;}
+ const {data:bookings}=await rc360db.from('rc360_bookings').select('*').eq('booking_date',date).eq('service_location',centre).order('slot_time');
+ const list=bookings||[];let totalCap=0,totalAvail=0;
+ (slots||[]).forEach(s=>{totalCap+=Number(s.capacity)||0;totalAvail+=Number(s.available)||0;});
+ $('calendarBooked').textContent=String(totalCap-totalAvail);$('calendarAvailable').textContent=String(totalAvail);$('calendarCapacity').textContent=String(totalCap);$('calendarUtilisation').textContent=totalCap?Math.round((totalCap-totalAvail)/totalCap*100)+'%':'—';
+ $('calendarSlots').innerHTML='';
+ (slots||[]).forEach(s=>{const booked=list.filter(b=>b.slot_time===s.slot_time);const cap=Number(s.capacity)||0,avail=Number(s.available)||0,used=Math.max(0,cap-avail);const card=document.createElement('button');card.className='calendar-slot'+(avail===0?' full':'')+(rc360SelectedSlot===s.slot_time?' selected':'');card.innerHTML=`<strong>${s.slot_time}</strong><span>${avail===0?'Fully booked':`${avail} of ${cap} spaces available`}</span><div class="slot-meter"><i style="width:${cap?used/cap*100:0}%"></i></div>`;card.onclick=()=>{rc360SelectedSlot=s.slot_time;document.querySelectorAll('.calendar-slot').forEach(x=>x.classList.remove('selected'));card.classList.add('selected');rc360ShowCalendarBookings(booked,s.slot_time);};$('calendarSlots').appendChild(card);});
+ if(!slots?.length)$('calendarSlots').innerHTML='<div class="calendar-empty">No configured slots returned for this date.</div>';
+ $('calendarFeedback').textContent=`Live data · ${list.length} bookings at ${centre} on ${rc360DateLabel(date,{day:'numeric',month:'short',year:'numeric'})}. Select a time slot to inspect its appointments.`;
+ await rc360LoadBookings();
+ if(rc360CalendarView==='week')await rc360RenderWeek(date,centre);
+ if(rc360SelectedSlot){const s=(slots||[]).find(x=>x.slot_time===rc360SelectedSlot);if(s)rc360ShowCalendarBookings(list.filter(b=>b.slot_time===s.slot_time),s.slot_time);}
+}
+function rc360ShowCalendarBookings(bookings,time){let box=$('calendarBookingDetails');if(!box){box=document.createElement('div');box.id='calendarBookingDetails';box.className='calendar-booking-list';$('calendarDay').appendChild(box);}box.innerHTML=`<h4>${time} · ${bookings.length} appointment${bookings.length===1?'':'s'}</h4>`+(bookings.length?bookings.map(b=>`<div class="calendar-booking-item"><div><strong>${rc360Escape(b.customer_name)}</strong><small>${rc360Escape(b.vehicle)} · ${rc360Escape(b.registration)} · ${rc360Escape(b.service_type)}</small></div><span class="booking-time">${rc360Escape(b.status)}</span></div>`).join(''):'<div class="calendar-empty">No bookings in this slot yet.</div>');}
+function rc360Escape(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function rc360RenderWeek(anchor,centre){const start=rc360DateAdd(anchor,-((new Date(anchor+'T00:00:00').getDay()+6)%7));const end=rc360DateAdd(start,6);const {data,error}=await rc360db.from('rc360_bookings').select('booking_date,status').eq('service_location',centre).gte('booking_date',start).lte('booking_date',end);if(error){$('calendarWeek').innerHTML='<div class="calendar-empty">Could not load week view.</div>';return;}const rows=data||[];$('calendarWeek').innerHTML='';for(let i=0;i<7;i++){const day=rc360DateAdd(start,i),count=rows.filter(r=>r.booking_date===day).length,btn=document.createElement('button');btn.className='calendar-week-day'+(day===anchor?' active':'');btn.innerHTML=`<small>${rc360DateLabel(day,{weekday:'short'})}</small><b>${new Date(day+'T00:00:00').getDate()}</b><span>${count} booking${count===1?'':'s'}</span><em>${count?'Scheduled':'Open day'}</em>`;btn.onclick=()=>{$('calendarDate').value=day;rc360SelectedSlot=null;rc360RenderCalendar();};$('calendarWeek').appendChild(btn);}}
+$('calendarDate')?.addEventListener('change',()=>{rc360SelectedSlot=null;rc360RenderCalendar();});
+$('calendarCentre')?.addEventListener('change',()=>{rc360SelectedSlot=null;rc360RenderCalendar();});
+const rc360OriginalOpenPortal=window.openPortal;
+window.openPortal=function(name){rc360OriginalOpenPortal(name);if(name==='partner'){const d=new Date();$('calendarDate').value=d.toISOString().slice(0,10);rc360RenderCalendar();}};
